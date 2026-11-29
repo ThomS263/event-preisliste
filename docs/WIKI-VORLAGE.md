@@ -20,7 +20,7 @@ Event-Preisliste erstellt mobile Preislisten, Standübersichten, QR-Codes und in
 
 ## Home Assistant
 
-In der Verwaltung den nur lesbaren **Home-Assistant-Statustoken** kopieren. Das ist weder das Admin-Passwort noch ein GitHub-Token. Bis zur Katalogaufnahme kann `https://github.com/ThomS263/event-preisliste` in HACS als benutzerdefiniertes Repository vom Typ **Integration** ergänzt werden.
+In der Verwaltung den nur lesbaren **Home-Assistant-Statustoken** kopieren. Das ist weder das Admin-Passwort noch ein GitHub-Token. Die Integration ist im offiziellen HACS-Standardkatalog enthalten und kann direkt über die HACS-Suche installiert werden.
 
 Die [offizielle HACS-Einreichung](https://github.com/hacs/default/pull/15141) wurde erstellt und hat die automatischen Katalogprüfungen bestanden. Die endgültige Aufnahme erfolgt nach Prüfung durch das HACS-Team.
 
