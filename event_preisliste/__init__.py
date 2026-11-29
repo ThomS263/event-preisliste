@@ -24,7 +24,7 @@ from flask.sessions import SecureCookieSessionInterface
 
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$")
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 class ProxyAwareSessionCookies(SecureCookieSessionInterface):
@@ -379,8 +379,26 @@ def create_app(test_config=None):
             events = con.execute("SELECT e.*,COUNT(i.id) item_count FROM events e LEFT JOIN items i ON i.event_id=e.id GROUP BY e.id ORDER BY e.id DESC").fetchall()
             stats = con.execute("SELECT COUNT(*) events,(SELECT COUNT(*) FROM events WHERE published=1) published,(SELECT COUNT(*) FROM items) items,(SELECT COUNT(*) FROM map_markers) markers FROM events").fetchone()
         return render_template(
-            "admin.html", events=events, stats=stats, status_token=status_token
+            "admin.html", events=events, stats=stats, status_token=status_token,
+            diagnostics={
+                "free_gb": round(shutil.disk_usage(data_dir).free / 1_000_000_000, 1),
+                "https": bool(app.config["PUBLIC_URL"].startswith("https://")),
+                "public_url": app.config["PUBLIC_URL"],
+                "backups": len(list(backup_dir.glob("*.zip"))),
+            },
         )
+
+    @app.post("/admin/status-token/rotate")
+    def rotate_status_token():
+        admin_required()
+        nonlocal status_token
+        status_token = secrets.token_urlsafe(32)
+        temporary = data_dir / f".status-token-{secrets.token_hex(6)}.tmp"
+        temporary.write_text(status_token + "\n")
+        temporary.chmod(0o600)
+        os.replace(temporary, status_token_file)
+        flash("Neuer Home-Assistant-Statustoken wurde erstellt. Der alte Token ist ungültig.", "success")
+        return redirect(url_for("admin") + "#settings")
 
     @app.post("/admin/events")
     def create_event():

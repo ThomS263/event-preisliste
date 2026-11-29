@@ -9,11 +9,11 @@ Event-Preisliste erstellt mobile Preislisten, Standübersichten, QR-Codes und in
 - [Live-Sandbox](https://thoms263.github.io/event-preisliste/) – sichere Beispieldaten ohne Speicherung
 - [CasaOS-Installation](../INSTALLATION.md)
 - [Home Assistant und HACS](HOME_ASSISTANT.md)
-- Aktuelle Version: **1.0.0**
+- Aktuelle Version: **1.1.0**
 
 ## Schnellstart
 
-1. [CasaOS-YAML öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.0.0/Apps/EventPreisliste/docker-compose.yml) und vollständig kopieren.
+1. [CasaOS-YAML öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.1.0/Apps/EventPreisliste/docker-compose.yml) und vollständig kopieren.
 2. In CasaOS **App Store → Custom Install → Import** öffnen, YAML einfügen und installieren.
 3. Die Kachel auf Port `8090` öffnen und beim ersten Start ein Admin-Passwort festlegen.
 4. Veranstaltung, Stände und Preise anlegen, veröffentlichen und den QR-Code testen.

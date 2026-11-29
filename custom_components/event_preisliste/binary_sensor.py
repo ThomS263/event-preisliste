@@ -10,7 +10,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class ServerAvailable(CoordinatorEntity, BinarySensorEntity):
     _attr_has_entity_name = True
-    _attr_name = "Server"
+    _attr_translation_key = "server"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     def __init__(self, coordinator, entry):
