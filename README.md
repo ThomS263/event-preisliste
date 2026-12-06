@@ -73,6 +73,12 @@ Die Daten liegen im lokalen Verzeichnis `data/` und bleiben bei Updates erhalten
 
 Die fertige CasaOS-Konfiguration verwendet das veröffentlichte Multi-Arch-Image für AMD64 und ARM64. Sie legt eine App-Kachel auf Port 8090 an und speichert alle Daten dauerhaft unter `/DATA/AppData/event-preisliste/data`. Die genaue Schritt-für-Schritt-Anleitung steht in [INSTALLATION.md](INSTALLATION.md).
 
+## Home Assistant und HACS
+
+Die Integration ist im offiziellen HACS-Standardkatalog enthalten. In HACS nach **Event-Preisliste** suchen, installieren und Home Assistant neu starten. Danach unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Event-Preisliste“ auswählen.
+
+Die Einrichtung benötigt die erreichbare Serveradresse und den nur lesbaren **Home-Assistant-Statustoken** aus der Event-Verwaltung. Das ist weder das Adminpasswort noch ein GitHub- oder Home-Assistant-Token. Die Integration zeigt Erreichbarkeit, Version, Veranstaltungen, Angebote, Stände, Kartenpunkte und ausverkaufte Angebote an, kann aber keine Daten verändern. Weitere Hinweise stehen in [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+
 ## Entwicklung und Tests
 
 ```bash
