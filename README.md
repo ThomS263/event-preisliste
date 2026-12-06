@@ -4,7 +4,7 @@
 
 Eine selbst gehostete, mobilfreundliche Preisliste für Adventmärkte, Feuerwehrfeste, Vereinsfeste und andere Veranstaltungen. Für jedes Event wird eine eigene öffentliche Seite mit QR-Code erzeugt.
 
-**[Live-Sandbox](https://thoms263.github.io/event-preisliste/)** · **[CasaOS-Installation](INSTALLATION.md)** · **[Home Assistant/HACS](docs/HOME_ASSISTANT.md)** · **[Wiki-Vorlage](docs/WIKI-VORLAGE.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.1.0/Apps/EventPreisliste/docker-compose.yml)**
+**[Live-Sandbox](https://thoms263.github.io/event-preisliste/)** · **[CasaOS-Installation](INSTALLATION.md)** · **[Home Assistant/HACS](docs/HOME_ASSISTANT.md)** · **[Wiki-Vorlage](docs/WIKI-VORLAGE.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.2.0/Apps/EventPreisliste/docker-compose.yml)**
 
 ## Ein Blick in die App
 
@@ -21,6 +21,10 @@ Die Handyansicht zeigt die Angebote für Gäste. Im Admin-Panel können Veransta
 <a href="docs/screenshots/event-bearbeiten.png"><img src="docs/screenshots/event-bearbeiten.png" width="800" alt="Event, Preisliste, Plan und QR-Code bearbeiten"></a>
 
 ## Funktionen
+
+- Eingeschränkte Standbetreiberkonten: Betreiber ändern nur Status, Preise und Verfügbarkeit ihres eigenen Standes.
+- Artikelbilder mit sicherer Größen- und Formatprüfung sowie automatische WebP-Optimierung.
+- Datenschutzfreundliche Besucherstatistik ohne IP-Speicherung und nachvollziehbarer Preisänderungsverlauf.
 
 - mehrere Veranstaltungen getrennt verwalten
 - mehrere Stände pro Veranstaltung mit eigener Art, Farbe, Beschreibung und Artikeln

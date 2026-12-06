@@ -14,6 +14,7 @@
   <article><span class="stat-icon blue">●</span><div><strong>{{ stats.published }}</strong><span>Online</span></div></article>
   <article><span class="stat-icon amber">€</span><div><strong>{{ stats.items }}</strong><span>Artikel</span></div></article>
   <article><span class="stat-icon violet">⌖</span><div><strong>{{ stats.markers }}</strong><span>Planpunkte</span></div></article>
+  <article><span class="stat-icon green">↗</span><div><strong>{{ stats.visits }}</strong><span>Besuche</span></div></article>
 </section>
 <section class="admin-card" id="events">
   <div class="section-head"><div><p class="eyebrow">Veranstaltungen</p><h2>Deine Events</h2></div><span class="count-pill">{{ events|length }}</span></div>
@@ -39,6 +40,11 @@
     </div>
     <div class="form-actions"><span>Mit <b>*</b> markierte Felder sind erforderlich.</span><button type="submit">Event anlegen</button></div>
   </form>
+</section>
+<section class="admin-card" id="operators">
+  <div class="section-head"><div><p class="eyebrow">Berechtigungen</p><h2>Standbetreiber</h2><p>Diese Konten dürfen ausschließlich Preise, Ausverkauft-Status und Öffnungsstatus ihres zugeordneten Standes ändern.</p></div><span class="count-pill">{{ operators|length }}</span></div>
+  <details class="create-box"><summary><span>＋</span> Standbetreiberkonto anlegen</summary><form method="post" action="{{ url_for('create_operator') }}" class="form-fields two-col padded"><label><span>Benutzername</span><input name="username" pattern="[A-Za-z0-9_.-]{3,80}" required autocomplete="off"></label><label><span>Stand</span><select name="stand_id" required><option value="">Bitte auswählen</option>{% for stand in all_stands %}<option value="{{ stand.id }}">{{ stand.event_title }} · {{ stand.name }}</option>{% endfor %}</select></label><label><span>Startpasswort</span><input type="password" name="password" minlength="12" required autocomplete="new-password"></label><button type="submit">Konto anlegen</button></form></details>
+  <div class="operator-list">{% for operator in operators %}<article><div><b>{{ operator.username }}</b><span>{{ operator.event_title }} · {{ operator.stand_name }}</span></div><form method="post" action="{{ url_for('update_operator', operator_id=operator.id) }}" class="inline-form"><input type="password" name="password" minlength="12" placeholder="Neues Passwort (optional)" autocomplete="new-password"><label class="check"><input type="checkbox" name="active" value="1" {% if operator.active %}checked{% endif %}><span>Aktiv</span></label><button class="secondary" type="submit">Speichern</button></form><form method="post" action="{{ url_for('delete_operator', operator_id=operator.id) }}" data-confirm="Dieses Standbetreiberkonto wirklich löschen?"><button class="danger" type="submit">Löschen</button></form></article>{% else %}<p class="muted">Noch keine Standbetreiberkonten.</p>{% endfor %}</div>
 </section>
 <section class="settings-grid" id="settings">
   <article class="admin-card"><span class="setting-icon">↓</span><div><h2>Backup</h2><p>Alle Daten sichern. Zusätzlich bleiben automatisch die letzten 14 täglichen Datenbankstände erhalten.</p><a class="button secondary" href="{{ url_for('backup') }}">Backup herunterladen</a><form method="post" enctype="multipart/form-data" action="{{ url_for('restore_backup') }}" data-confirm="Das aktuelle System wirklich ersetzen? Vorher wird automatisch eine Sicherheitskopie erstellt." class="restore-form"><label class="file-button">Backup auswählen<input type="file" name="backup" accept=".zip,application/zip" required></label><button class="danger" type="submit">Prüfen und wiederherstellen</button></form></div></article>

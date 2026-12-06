@@ -100,7 +100,7 @@ def test_admin_can_edit_event_and_mark_item_sold_out(tmp_path):
 def test_casaos_manifest_is_installable():
     manifest = yaml.safe_load(Path("Apps/EventPreisliste/docker-compose.yml").read_text())
     service = manifest["services"]["event-preisliste"]
-    assert service["image"] == "ghcr.io/thoms263/event-preisliste:1.1.0"
+    assert service["image"] == "ghcr.io/thoms263/event-preisliste:1.2.0"
     assert service["pull_policy"] == "always"
     assert service["ports"][0]["published"] == "8090"
     compose = yaml.safe_load(Path("compose.yaml").read_text())
@@ -120,7 +120,7 @@ def test_clone_csv_backup_and_pwa(tmp_path):
     backup = client.get("/admin/backup.zip")
     assert backup.status_code == 200 and backup.data.startswith(b"PK")
     assert client.get("/manifest.webmanifest").status_code == 200
-    assert "event-preisliste-v5" in client.get("/service-worker.js").get_data(as_text=True)
+    assert "event-preisliste-v6" in client.get("/service-worker.js").get_data(as_text=True)
     restored = client.post("/admin/backup/restore", data={"backup": (io.BytesIO(backup.data), "backup.zip")}, content_type="multipart/form-data")
     assert restored.status_code == 302
 
@@ -156,7 +156,7 @@ def test_read_only_home_assistant_status_token(tmp_path):
     assert client.get("/api/status", headers={"Authorization": "Bearer wrong"}).status_code == 401
     response = client.get("/api/status", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
-    assert response.json["version"] == "1.1.0"
+    assert response.json["version"] == "1.2.0"
     login(client)
     assert client.post("/admin/status-token/rotate").status_code == 302
     replacement = (tmp_path / ".home-assistant-status-token").read_text().strip()
@@ -187,6 +187,52 @@ def test_security_headers_and_public_url_validation(tmp_path, monkeypatch):
         pass
     else:
         raise AssertionError("An EVENT_PUBLIC_URL with a path must be rejected")
+
+
+def test_operator_is_limited_to_assigned_stand_and_price_history(tmp_path):
+    client = app(tmp_path).test_client()
+    login(client)
+    client.post("/admin/events", data={"title": "Markt", "slug": "markt"})
+    client.post("/admin/events/1/stands", data={"name": "Punsch", "kind": "getraenk"})
+    client.post("/admin/events/1/stands", data={"name": "Kekse", "kind": "essen"})
+    client.post("/admin/events/1/items", data={"stand_id": "1", "name": "Tee", "price": "2.50"})
+    client.post("/admin/events/1/items", data={"stand_id": "2", "name": "Keks", "price": "1.50"})
+    client.post("/admin/operators", data={
+        "username": "punschstand", "password": "sicheres-startpasswort", "stand_id": "1",
+    })
+    client.post("/admin/logout")
+    response = client.post("/admin/login", data={
+        "username": "punschstand", "password": "sicheres-startpasswort",
+    })
+    assert response.location.endswith("/operator")
+    page = client.get("/operator").get_data(as_text=True)
+    assert "Tee" in page and "Keks" not in page
+    assert client.post("/operator/items/1", data={"price": "3.00", "sold_out": "1"}).status_code == 302
+    assert client.post("/operator/items/2", data={"price": "9.00"}).status_code == 404
+    assert client.get("/admin").status_code == 401
+    client.post("/admin/logout")
+    login(client)
+    assert "operator:punschstand" in client.get("/admin/events/1").get_data(as_text=True)
+
+
+def test_item_image_and_privacy_preserving_visitor_stats(tmp_path):
+    client = app(tmp_path).test_client()
+    login(client)
+    client.post("/admin/events", data={"title": "Markt", "slug": "markt"})
+    client.post("/admin/events/1/items", data={"name": "Punsch", "price": "4.00"})
+    image_data = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(image_data, format="PNG")
+    image_data.seek(0)
+    assert client.post("/admin/events/1/items/1/image", data={
+        "image": (image_data, "punsch.png"),
+    }, content_type="multipart/form-data").status_code == 302
+    client.post("/admin/events/1/toggle")
+    client.post("/admin/logout")
+    assert client.get("/e/markt").status_code == 200
+    assert client.get("/e/markt").status_code == 200
+    assert client.get("/e/markt/items/1/image").mimetype == "image/webp"
+    login(client)
+    assert "1 Besuche" in client.get("/admin/events/1").get_data(as_text=True)
 
 
 def test_stands_can_be_selected_and_items_assigned(tmp_path):

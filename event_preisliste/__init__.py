@@ -24,7 +24,7 @@ from flask.sessions import SecureCookieSessionInterface
 
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$")
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 
 class ProxyAwareSessionCookies(SecureCookieSessionInterface):
@@ -47,6 +47,8 @@ def create_app(test_config=None):
     map_dir.mkdir(exist_ok=True)
     stand_dir = data_dir / "stands"
     stand_dir.mkdir(exist_ok=True)
+    item_dir = data_dir / "items"
+    item_dir.mkdir(exist_ok=True)
     backup_dir = data_dir / "backups"
     backup_dir.mkdir(exist_ok=True)
     secret_file = data_dir / ".secret"
@@ -165,6 +167,21 @@ def create_app(test_config=None):
                 label TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'stand',
                 x_percent REAL NOT NULL, y_percent REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS operator_accounts (
+                id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                password_hash TEXT NOT NULL, stand_id INTEGER NOT NULL REFERENCES stands(id) ON DELETE CASCADE,
+                active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS price_history (
+                id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                old_price_cents INTEGER, new_price_cents INTEGER NOT NULL,
+                changed_at INTEGER NOT NULL, changed_by TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS visitor_stats (
+                event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                day TEXT NOT NULL, visits INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(event_id, day)
+            );
         """)
         columns = {row["name"] for row in con.execute("PRAGMA table_info(events)")}
         if "map_filename" not in columns:
@@ -184,6 +201,8 @@ def create_app(test_config=None):
             con.execute("ALTER TABLE items ADD COLUMN sold_out INTEGER NOT NULL DEFAULT 0")
         if "stand_id" not in item_columns:
             con.execute("ALTER TABLE items ADD COLUMN stand_id INTEGER REFERENCES stands(id) ON DELETE SET NULL")
+        if "image_filename" not in item_columns:
+            con.execute("ALTER TABLE items ADD COLUMN image_filename TEXT NOT NULL DEFAULT ''")
         for name in ("name_en", "description_en"):
             if name not in item_columns:
                 con.execute(f"ALTER TABLE items ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
@@ -217,6 +236,42 @@ def create_app(test_config=None):
     def admin_required():
         if not session.get("admin"):
             abort(401)
+
+    def operator_required():
+        if session.get("admin"):
+            return None
+        operator_id = session.get("operator_id")
+        if not operator_id:
+            abort(401)
+        with db() as con:
+            operator = con.execute(
+                "SELECT o.*,s.event_id,s.name stand_name FROM operator_accounts o "
+                "JOIN stands s ON s.id=o.stand_id WHERE o.id=? AND o.active=1",
+                (operator_id,),
+            ).fetchone()
+        if not operator:
+            session.clear()
+            abort(401)
+        return operator
+
+    def save_image(upload, folder, prefix):
+        if not upload or not upload.filename:
+            raise ValueError
+        data = upload.read(2 * 1024 * 1024 + 1)
+        if not data or len(data) > 2 * 1024 * 1024:
+            raise ValueError
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.verify()
+            image = Image.open(io.BytesIO(data))
+            if image.width > 6000 or image.height > 6000:
+                raise ValueError
+            image.thumbnail((1600, 1600))
+            filename = f"{prefix}-{secrets.token_hex(8)}.webp"
+            image.convert("RGB").save(folder / filename, "WEBP", quality=86, method=6)
+            return filename
+        except (UnidentifiedImageError, OSError, ValueError):
+            raise ValueError from None
 
     def valid_origin():
         origin = request.headers.get("Origin")
@@ -263,6 +318,14 @@ def create_app(test_config=None):
             items = con.execute("SELECT i.*,s.name stand_name,s.name_en stand_name_en,s.kind stand_kind,s.status stand_status FROM items i LEFT JOIN stands s ON s.id=i.stand_id WHERE i.event_id=? AND i.available=1 AND (i.available_from='' OR i.available_from<=?) AND (i.available_until='' OR i.available_until>=?) AND (i.stand_id IS NULL OR s.active=1) ORDER BY i.category,i.sort_order,i.id", (event["id"], now, now)).fetchall()
             stands = con.execute("SELECT * FROM stands WHERE event_id=? AND active=1 ORDER BY sort_order,id", (event["id"],)).fetchall()
             markers = con.execute("SELECT * FROM map_markers WHERE event_id=? ORDER BY id", (event["id"],)).fetchall()
+            visit_key = f"visit:{event['id']}:{time.strftime('%Y-%m-%d')}"
+            if not session.get(visit_key):
+                con.execute(
+                    "INSERT INTO visitor_stats(event_id,day,visits) VALUES(?,?,1) "
+                    "ON CONFLICT(event_id,day) DO UPDATE SET visits=visits+1",
+                    (event["id"], time.strftime("%Y-%m-%d")),
+                )
+                session[visit_key] = True
         groups = {}
         for item in items:
             groups.setdefault(item["category"], []).append(item)
@@ -316,6 +379,18 @@ def create_app(test_config=None):
             abort(404)
         return send_from_directory(stand_dir, stand["image_filename"], max_age=3600)
 
+    @app.get("/e/<slug>/items/<int:item_id>/image")
+    def item_image(slug, item_id):
+        with db() as con:
+            item = con.execute(
+                "SELECT i.image_filename FROM items i JOIN events e ON e.id=i.event_id "
+                "WHERE e.slug=? AND (e.published=1 OR ?=1) AND i.id=? AND i.available=1",
+                (slug, 1 if session.get("admin") else 0, item_id),
+            ).fetchone()
+        if not item or not item["image_filename"]:
+            abort(404)
+        return send_from_directory(item_dir, item["image_filename"], max_age=3600)
+
     @app.route("/admin/login", methods=["GET", "POST"])
     def login():
         refresh_password_state()
@@ -331,14 +406,27 @@ def create_app(test_config=None):
                 flash("Zu viele Versuche. Bitte zehn Minuten warten.", "error")
                 return render_template("login.html"), 429
             supplied = request.form.get("password", "")
+            username = request.form.get("username", "").strip()[:80]
             configured = app.config["ADMIN_PASSWORD"]
-            valid = check_password_hash(configured, supplied) if configured.startswith(("scrypt:", "pbkdf2:")) else secrets.compare_digest(supplied, configured)
+            valid = not username and (check_password_hash(configured, supplied) if configured.startswith(("scrypt:", "pbkdf2:")) else secrets.compare_digest(supplied, configured))
             if valid:
                 queue.clear()
                 session.clear()
                 session["admin"] = True
                 session.permanent = True
                 return redirect(url_for("admin"))
+            if username:
+                with db() as con:
+                    operator = con.execute(
+                        "SELECT id,password_hash FROM operator_accounts WHERE username=? AND active=1",
+                        (username,),
+                    ).fetchone()
+                if operator and check_password_hash(operator["password_hash"], supplied):
+                    queue.clear()
+                    session.clear()
+                    session["operator_id"] = operator["id"]
+                    session.permanent = True
+                    return redirect(url_for("operator_dashboard"))
             queue.append(now)
             flash("Passwort falsch.", "error")
         return render_template("login.html")
@@ -377,9 +465,11 @@ def create_app(test_config=None):
         admin_required()
         with db() as con:
             events = con.execute("SELECT e.*,COUNT(i.id) item_count FROM events e LEFT JOIN items i ON i.event_id=e.id GROUP BY e.id ORDER BY e.id DESC").fetchall()
-            stats = con.execute("SELECT COUNT(*) events,(SELECT COUNT(*) FROM events WHERE published=1) published,(SELECT COUNT(*) FROM items) items,(SELECT COUNT(*) FROM map_markers) markers FROM events").fetchone()
+            stats = con.execute("SELECT COUNT(*) events,(SELECT COUNT(*) FROM events WHERE published=1) published,(SELECT COUNT(*) FROM items) items,(SELECT COUNT(*) FROM map_markers) markers,(SELECT COALESCE(SUM(visits),0) FROM visitor_stats) visits FROM events").fetchone()
+            operators = con.execute("SELECT o.id,o.username,o.active,s.name stand_name,e.title event_title FROM operator_accounts o JOIN stands s ON s.id=o.stand_id JOIN events e ON e.id=s.event_id ORDER BY e.title,s.name,o.username").fetchall()
+            all_stands = con.execute("SELECT s.id,s.name,e.title event_title FROM stands s JOIN events e ON e.id=s.event_id ORDER BY e.title,s.name").fetchall()
         return render_template(
-            "admin.html", events=events, stats=stats, status_token=status_token,
+            "admin.html", events=events, stats=stats, operators=operators, all_stands=all_stands, status_token=status_token,
             diagnostics={
                 "free_gb": round(shutil.disk_usage(data_dir).free / 1_000_000_000, 1),
                 "https": bool(app.config["PUBLIC_URL"].startswith("https://")),
@@ -399,6 +489,116 @@ def create_app(test_config=None):
         os.replace(temporary, status_token_file)
         flash("Neuer Home-Assistant-Statustoken wurde erstellt. Der alte Token ist ungültig.", "success")
         return redirect(url_for("admin") + "#settings")
+
+    @app.post("/admin/operators")
+    def create_operator():
+        admin_required()
+        username = request.form.get("username", "").strip()[:80]
+        password = request.form.get("password", "")
+        try:
+            stand_id = int(request.form.get("stand_id", ""))
+        except ValueError:
+            stand_id = 0
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,80}", username) or len(password) < 12:
+            flash("Benutzername prüfen und ein Passwort mit mindestens 12 Zeichen verwenden.", "error")
+            return redirect(url_for("admin") + "#operators")
+        try:
+            with db() as con:
+                if not con.execute("SELECT 1 FROM stands WHERE id=?", (stand_id,)).fetchone():
+                    raise ValueError
+                con.execute(
+                    "INSERT INTO operator_accounts(username,password_hash,stand_id,created_at) VALUES(?,?,?,?)",
+                    (username, generate_password_hash(password), stand_id, int(time.time())),
+                )
+        except sqlite3.IntegrityError:
+            flash("Dieser Benutzername ist bereits vergeben.", "error")
+            return redirect(url_for("admin") + "#operators")
+        except ValueError:
+            flash("Bitte einen vorhandenen Stand auswählen.", "error")
+            return redirect(url_for("admin") + "#operators")
+        flash("Standbetreiberkonto wurde angelegt.", "success")
+        return redirect(url_for("admin") + "#operators")
+
+    @app.post("/admin/operators/<int:operator_id>/update")
+    def update_operator(operator_id):
+        admin_required()
+        password = request.form.get("password", "")
+        active = 1 if request.form.get("active") == "1" else 0
+        with db() as con:
+            if password:
+                if len(password) < 12:
+                    flash("Das neue Passwort muss mindestens 12 Zeichen haben.", "error")
+                    return redirect(url_for("admin") + "#operators")
+                result = con.execute(
+                    "UPDATE operator_accounts SET password_hash=?,active=? WHERE id=?",
+                    (generate_password_hash(password), active, operator_id),
+                )
+            else:
+                result = con.execute("UPDATE operator_accounts SET active=? WHERE id=?", (active, operator_id))
+            if not result.rowcount:
+                abort(404)
+        flash("Standbetreiberkonto wurde aktualisiert.", "success")
+        return redirect(url_for("admin") + "#operators")
+
+    @app.post("/admin/operators/<int:operator_id>/delete")
+    def delete_operator(operator_id):
+        admin_required()
+        with db() as con:
+            con.execute("DELETE FROM operator_accounts WHERE id=?", (operator_id,))
+        flash("Standbetreiberkonto wurde gelöscht.", "success")
+        return redirect(url_for("admin") + "#operators")
+
+    @app.get("/operator")
+    def operator_dashboard():
+        operator = operator_required()
+        if operator is None:
+            return redirect(url_for("admin"))
+        with db() as con:
+            event = con.execute("SELECT * FROM events WHERE id=?", (operator["event_id"],)).fetchone()
+            stand = con.execute("SELECT * FROM stands WHERE id=?", (operator["stand_id"],)).fetchone()
+            items = con.execute(
+                "SELECT * FROM items WHERE stand_id=? ORDER BY category,sort_order,id", (operator["stand_id"],)
+            ).fetchall()
+        return render_template("operator.html", operator=operator, event=event, stand=stand, items=items)
+
+    @app.post("/operator/stand")
+    def operator_update_stand():
+        operator = operator_required()
+        if operator is None:
+            abort(403)
+        status = request.form.get("status", "open")
+        if status not in {"open", "closed", "sold_out"}:
+            abort(400)
+        with db() as con:
+            con.execute("UPDATE stands SET status=? WHERE id=?", (status, operator["stand_id"]))
+        flash("Standstatus wurde aktualisiert.", "success")
+        return redirect(url_for("operator_dashboard"))
+
+    @app.post("/operator/items/<int:item_id>")
+    def operator_update_item(item_id):
+        operator = operator_required()
+        if operator is None:
+            abort(403)
+        try:
+            cents = int((Decimal(request.form.get("price", "").replace(",", ".")) * 100).quantize(Decimal("1")))
+            if not 0 <= cents <= 10_000_000:
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            flash("Bitte einen gültigen Preis eingeben.", "error")
+            return redirect(url_for("operator_dashboard"))
+        with db() as con:
+            item = con.execute("SELECT price_cents FROM items WHERE id=? AND stand_id=?", (item_id, operator["stand_id"])).fetchone()
+            if not item:
+                abort(404)
+            sold_out = 1 if request.form.get("sold_out") == "1" else 0
+            con.execute("UPDATE items SET price_cents=?,sold_out=? WHERE id=?", (cents, sold_out, item_id))
+            if item["price_cents"] != cents:
+                con.execute(
+                    "INSERT INTO price_history(item_id,old_price_cents,new_price_cents,changed_at,changed_by) VALUES(?,?,?,?,?)",
+                    (item_id, item["price_cents"], cents, int(time.time()), f"operator:{operator['username']}"),
+                )
+        flash("Artikel wurde gespeichert.", "success")
+        return redirect(url_for("operator_dashboard"))
 
     @app.post("/admin/events")
     def create_event():
@@ -428,9 +628,17 @@ def create_app(test_config=None):
             items = con.execute("SELECT i.*,s.name stand_name FROM items i LEFT JOIN stands s ON s.id=i.stand_id WHERE i.event_id=? ORDER BY i.category,i.sort_order,i.id", (event_id,)).fetchall()
             stands = con.execute("SELECT s.*,COUNT(i.id) item_count FROM stands s LEFT JOIN items i ON i.stand_id=s.id WHERE s.event_id=? GROUP BY s.id ORDER BY s.sort_order,s.id", (event_id,)).fetchall()
             markers = con.execute("SELECT * FROM map_markers WHERE event_id=? ORDER BY id", (event_id,)).fetchall()
+            history = con.execute(
+                "SELECT h.*,i.name item_name FROM price_history h JOIN items i ON i.id=h.item_id "
+                "WHERE i.event_id=? ORDER BY h.changed_at DESC,h.id DESC LIMIT 100", (event_id,)
+            ).fetchall()
+            visitor_stats = con.execute(
+                "SELECT day,visits FROM visitor_stats WHERE event_id=? ORDER BY day DESC LIMIT 30", (event_id,)
+            ).fetchall()
         if not event:
             abort(404)
-        return render_template("edit.html", event=event, items=items, markers=markers, stands=stands)
+        return render_template("edit.html", event=event, items=items, markers=markers, stands=stands,
+                               history=history, visitor_stats=visitor_stats)
 
     @app.post("/admin/events/<int:event_id>/stands")
     def add_stand(event_id):
@@ -752,6 +960,9 @@ def create_app(test_config=None):
             for path in stand_dir.glob("stand-*"):
                 if path.is_file():
                     archive.write(path, f"stands/{path.name}")
+            for path in item_dir.glob("item-*"):
+                if path.is_file():
+                    archive.write(path, f"items/{path.name}")
             archive.writestr("backup.json", json.dumps({"version": APP_VERSION, "created": int(time.time())}))
         output.seek(0)
         return send_file(output, mimetype="application/zip", as_attachment=True, download_name=f"event-preisliste-{time.strftime('%Y%m%d')}.zip")
@@ -772,7 +983,7 @@ def create_app(test_config=None):
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
                     if sum(info.file_size for info in archive.infolist()) > 200 * 1024 * 1024:
                         raise ValueError
-                    allowed = [name for name in archive.namelist() if name == "events.sqlite3" or re.fullmatch(r"(?:maps|stands)/[A-Za-z0-9._-]+", name)]
+                    allowed = [name for name in archive.namelist() if name == "events.sqlite3" or re.fullmatch(r"(?:maps|stands|items)/[A-Za-z0-9._-]+", name)]
                     if "events.sqlite3" not in allowed:
                         raise ValueError
                     for name in allowed:
@@ -785,7 +996,7 @@ def create_app(test_config=None):
                     raise ValueError
                 shutil.copy2(app.config["DATABASE"], backup_dir / f"before-restore-{time.strftime('%Y%m%d-%H%M%S')}.sqlite3")
                 os.replace(candidate, app.config["DATABASE"])
-                for folder, target in (("maps", map_dir), ("stands", stand_dir)):
+                for folder, target in (("maps", map_dir), ("stands", stand_dir), ("items", item_dir)):
                     source = root / folder
                     if source.exists():
                         for path in source.iterdir():
@@ -821,7 +1032,7 @@ def create_app(test_config=None):
 
     @app.get("/service-worker.js")
     def service_worker():
-        script = "const C='event-preisliste-v5';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['/','/static/style.css','/static/admin.css','/static/extras.css','/static/logo.svg']))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k))))));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).then(r=>{let x=r.clone();caches.open(C).then(c=>c.put(e.request,x));return r}).catch(()=>caches.match(e.request)))})"
+        script = "const C='event-preisliste-v6';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['/','/static/style.css','/static/admin.css','/static/extras.css','/static/logo.svg']))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k))))));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).then(r=>{let x=r.clone();caches.open(C).then(c=>c.put(e.request,x));return r}).catch(()=>caches.match(e.request)))})"
         return Response(script, mimetype="application/javascript", headers={"Service-Worker-Allowed": "/"})
 
     @app.post("/admin/events/<int:event_id>/items")
@@ -843,12 +1054,16 @@ def create_app(test_config=None):
             if not con.execute("SELECT 1 FROM events WHERE id=?", (event_id,)).fetchone():
                 abort(404)
             stand_id = selected_stand_id(con, event_id)
-            con.execute("INSERT INTO items(event_id,category,name,description,name_en,description_en,price_cents,sort_order,labels,allergens,stand_id,available_from,available_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            created = con.execute("INSERT INTO items(event_id,category,name,description,name_en,description_en,price_cents,sort_order,labels,allergens,stand_id,available_from,available_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 event_id, request.form.get("category", "Allgemein").strip()[:60] or "Allgemein", name,
                 request.form.get("description", "").strip()[:180], request.form.get("name_en", "").strip()[:100],
                 request.form.get("description_en", "").strip()[:180], cents, form_int("sort_order"),
                 request.form.get("labels", "").strip()[:100], request.form.get("allergens", "").strip()[:100], stand_id,
                 request.form.get("available_from", "")[:16], request.form.get("available_until", "")[:16]))
+            con.execute(
+                "INSERT INTO price_history(item_id,old_price_cents,new_price_cents,changed_at,changed_by) VALUES(?,NULL,?,?,?)",
+                (created.lastrowid, cents, int(time.time()), "admin"),
+            )
         return redirect(url_for("edit_event", event_id=event_id))
 
     @app.post("/admin/events/<int:event_id>/items/<int:item_id>/update")
@@ -867,6 +1082,9 @@ def create_app(test_config=None):
             return redirect(url_for("edit_event", event_id=event_id))
         with db() as con:
             stand_id = selected_stand_id(con, event_id)
+            previous = con.execute("SELECT price_cents FROM items WHERE id=? AND event_id=?", (item_id, event_id)).fetchone()
+            if not previous:
+                abort(404)
             result = con.execute("UPDATE items SET category=?,name=?,description=?,name_en=?,description_en=?,price_cents=?,sort_order=?,labels=?,allergens=?,sold_out=?,stand_id=?,available_from=?,available_until=? WHERE id=? AND event_id=?", (
                 request.form.get("category", "Allgemein").strip()[:60] or "Allgemein", name,
                 request.form.get("description", "").strip()[:180], request.form.get("name_en", "").strip()[:100],
@@ -876,14 +1094,40 @@ def create_app(test_config=None):
                 request.form.get("available_from", "")[:16], request.form.get("available_until", "")[:16], item_id, event_id))
             if not result.rowcount:
                 abort(404)
+            if previous["price_cents"] != cents:
+                con.execute(
+                    "INSERT INTO price_history(item_id,old_price_cents,new_price_cents,changed_at,changed_by) VALUES(?,?,?,?,?)",
+                    (item_id, previous["price_cents"], cents, int(time.time()), "admin"),
+                )
         flash("Artikel wurde gespeichert.", "success")
         return redirect(url_for("edit_event", event_id=event_id))
+
+    @app.post("/admin/events/<int:event_id>/items/<int:item_id>/image")
+    def upload_item_image(event_id, item_id):
+        admin_required()
+        with db() as con:
+            item = con.execute("SELECT image_filename FROM items WHERE id=? AND event_id=?", (item_id, event_id)).fetchone()
+            if not item:
+                abort(404)
+            try:
+                filename = save_image(request.files.get("image"), item_dir, f"item-{item_id}")
+            except ValueError:
+                flash("Bitte ein gültiges Bild bis 2 MB auswählen.", "error")
+                return redirect(url_for("edit_event", event_id=event_id) + "#preise")
+            con.execute("UPDATE items SET image_filename=? WHERE id=?", (filename, item_id))
+        if item["image_filename"]:
+            (item_dir / item["image_filename"]).unlink(missing_ok=True)
+        flash("Artikelbild wurde gespeichert.", "success")
+        return redirect(url_for("edit_event", event_id=event_id) + "#preise")
 
     @app.post("/admin/events/<int:event_id>/items/<int:item_id>/delete")
     def delete_item(event_id, item_id):
         admin_required()
         with db() as con:
+            item = con.execute("SELECT image_filename FROM items WHERE id=? AND event_id=?", (item_id, event_id)).fetchone()
             con.execute("DELETE FROM items WHERE id=? AND event_id=?", (item_id, event_id))
+        if item and item["image_filename"]:
+            (item_dir / item["image_filename"]).unlink(missing_ok=True)
         return redirect(url_for("edit_event", event_id=event_id))
 
     @app.post("/admin/events/<int:event_id>/items/<int:item_id>/translation")
