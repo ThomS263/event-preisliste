@@ -6,7 +6,7 @@
 
 Eine selbst gehostete, mobilfreundliche Preisliste für Adventmärkte, Feuerwehrfeste, Vereinsfeste und andere Veranstaltungen. Für jedes Event wird eine eigene öffentliche Seite mit QR-Code erzeugt.
 
-**[Live-Sandbox](https://thoms263.github.io/event-preisliste/)** · **[CasaOS-Installation](INSTALLATION.md)** · **[Home Assistant/HACS](docs/HOME_ASSISTANT.md)** · **[Wiki-Vorlage](docs/WIKI-VORLAGE.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.2.0/Apps/EventPreisliste/docker-compose.yml)**
+**[Live-Sandbox](https://thoms263.github.io/event-preisliste/)** · **[CasaOS-Installation](INSTALLATION.md)** · **[Home Assistant/HACS](docs/HOME_ASSISTANT.md)** · **[Wiki-Vorlage](docs/WIKI-VORLAGE.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.3.0/Apps/EventPreisliste/docker-compose.yml)**
 
 ## Ein Blick in die App
 
@@ -105,6 +105,8 @@ pytest -q
 ## Admin-Panel
 
 Unter `/admin/login` werden alle Veranstaltungen zentral verwaltet. Das Dashboard zeigt Events, veröffentlichte Events, Artikel und Planpunkte. In jedem Event gibt es Bereiche für Eventdaten, Preise, Plan und QR-Code. Artikel können nachträglich geändert, als ausverkauft markiert und mit Kennzeichnungen wie `vegan` sowie Allergencodes versehen werden.
+
+Besucher können im **Kassenmodus** Artikel antippen, Mengen ändern und eine Summe berechnen; es findet ausdrücklich keine Zahlung statt und die Berechnung verlässt das Gerät nicht. Stand-QR-Codes öffnen direkt den gewählten Stand. Angebote lassen sich zeitgesteuert ein- und ausblenden. Der PWA-Cache hält bereits besuchte Preislisten, Bilder und Lagepläne auch bei schwacher oder unterbrochener Verbindung verfügbar. Vollständige CSV-Dateien enthalten Übersetzungen, Zeitfenster und Sichtbarkeit. Die Verwaltung erzeugt außerdem A4-Preislisten und einzelne Standschilder mit QR-Code.
 
 ## Mögliche nächste Schritte
 

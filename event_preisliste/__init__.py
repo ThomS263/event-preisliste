@@ -1,5 +1,5 @@
-import io
 import csv
+import io
 import json
 import os
 import re
@@ -16,15 +16,26 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import qrcode
-from PIL import Image, UnidentifiedImageError
-from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
-                   Response, send_file, send_from_directory, session, url_for)
-from werkzeug.security import check_password_hash, generate_password_hash
+from flask import (
+    Flask,
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    send_from_directory,
+    session,
+    url_for,
+)
 from flask.sessions import SecureCookieSessionInterface
-
+from PIL import Image, UnidentifiedImageError
+from werkzeug.security import check_password_hash, generate_password_hash
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$|^[a-z0-9]$")
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 
 class ProxyAwareSessionCookies(SecureCookieSessionInterface):
@@ -283,9 +294,10 @@ def create_app(test_config=None):
 
     @app.before_request
     def csrf_guard():
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            if request.headers.get("Sec-Fetch-Site") == "cross-site" or not valid_origin():
-                abort(403)
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and (
+            request.headers.get("Sec-Fetch-Site") == "cross-site" or not valid_origin()
+        ):
+            abort(403)
 
     @app.after_request
     def headers(response):
@@ -580,7 +592,7 @@ def create_app(test_config=None):
         if operator is None:
             abort(403)
         try:
-            cents = int((Decimal(request.form.get("price", "").replace(",", ".")) * 100).quantize(Decimal("1")))
+            cents = int((Decimal(request.form.get("price", "").replace(",", ".")) * 100).quantize(Decimal(1)))
             if not 0 <= cents <= 10_000_000:
                 raise InvalidOperation
         except (InvalidOperation, ValueError):
@@ -777,6 +789,26 @@ def create_app(test_config=None):
             abort(404)
         return render_template("stand_sign.html", event=event, stand=stand)
 
+    @app.get("/admin/events/<int:event_id>/print")
+    def event_print(event_id):
+        admin_required()
+        with db() as con:
+            event = con.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+            stands = con.execute(
+                "SELECT * FROM stands WHERE event_id=? AND active=1 ORDER BY sort_order,id", (event_id,)
+            ).fetchall()
+            items = con.execute(
+                "SELECT i.*,s.name stand_name FROM items i LEFT JOIN stands s ON s.id=i.stand_id "
+                "WHERE i.event_id=? AND i.available=1 ORDER BY COALESCE(s.sort_order,-1),i.category,i.sort_order,i.id",
+                (event_id,),
+            ).fetchall()
+        if not event:
+            abort(404)
+        groups = {}
+        for item in items:
+            groups.setdefault(item["stand_name"] or "Allgemein", []).append(item)
+        return render_template("event_print.html", event=event, stands=stands, groups=groups)
+
     @app.post("/admin/events/<int:event_id>/map")
     def upload_map(event_id):
         admin_required()
@@ -913,12 +945,12 @@ def create_app(test_config=None):
     def export_items(event_id):
         admin_required()
         with db() as con:
-            rows = con.execute("SELECT i.category,i.name,i.description,i.price_cents,i.labels,i.allergens,i.sort_order,i.sold_out,s.name stand_name FROM items i LEFT JOIN stands s ON s.id=i.stand_id WHERE i.event_id=? ORDER BY i.sort_order,i.id", (event_id,)).fetchall()
+            rows = con.execute("SELECT i.*,s.name stand_name FROM items i LEFT JOIN stands s ON s.id=i.stand_id WHERE i.event_id=? ORDER BY i.sort_order,i.id", (event_id,)).fetchall()
         output = io.StringIO()
         writer = csv.writer(output, delimiter=";")
-        writer.writerow(["Stand", "Kategorie", "Name", "Beschreibung", "Preis", "Kennzeichnungen", "Allergene", "Reihenfolge", "Ausverkauft"])
+        writer.writerow(["Stand", "Kategorie", "Name", "Beschreibung", "Name EN", "Beschreibung EN", "Preis", "Kennzeichnungen", "Allergene", "Reihenfolge", "Sichtbar", "Ausverkauft", "Sichtbar ab", "Sichtbar bis"])
         for row in rows:
-            writer.writerow([row["stand_name"] or "", row["category"], row["name"], row["description"], f'{row["price_cents"]/100:.2f}', row["labels"], row["allergens"], row["sort_order"], row["sold_out"]])
+            writer.writerow([row["stand_name"] or "", row["category"], row["name"], row["description"], row["name_en"], row["description_en"], f'{row["price_cents"]/100:.2f}', row["labels"], row["allergens"], row["sort_order"], row["available"], row["sold_out"], row["available_from"], row["available_until"]])
         return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="preisliste-{event_id}.csv"'})
 
     @app.post("/admin/events/<int:event_id>/items/import")
@@ -934,15 +966,15 @@ def create_app(test_config=None):
                 stands_by_name = {stand["name"].casefold(): stand["id"] for stand in con.execute("SELECT id,name FROM stands WHERE event_id=?", (event_id,))}
                 values = []
                 for row in rows:
-                    cents = int((Decimal(row["Preis"].replace(",", ".")) * 100).quantize(Decimal("1")))
+                    cents = int((Decimal(row["Preis"].replace(",", ".")) * 100).quantize(Decimal(1)))
                     stand_name = row.get("Stand", "").strip()[:80]
                     stand_id = stands_by_name.get(stand_name.casefold()) if stand_name else None
                     if stand_name and stand_id is None:
                         created = con.execute("INSERT INTO stands(event_id,name) VALUES(?,?)", (event_id, stand_name))
                         stand_id = created.lastrowid
                         stands_by_name[stand_name.casefold()] = stand_id
-                    values.append((event_id, row.get("Kategorie", "Allgemein")[:60], row["Name"][:100], row.get("Beschreibung", "")[:180], cents, int(row.get("Reihenfolge", 0) or 0), row.get("Kennzeichnungen", "")[:100], row.get("Allergene", "")[:100], 1 if row.get("Ausverkauft") in {"1", "ja", "true"} else 0, stand_id))
-                con.executemany("INSERT INTO items(event_id,category,name,description,price_cents,sort_order,labels,allergens,sold_out,stand_id) VALUES(?,?,?,?,?,?,?,?,?,?)", values)
+                    values.append((event_id, row.get("Kategorie", "Allgemein")[:60], row["Name"][:100], row.get("Beschreibung", "")[:180], row.get("Name EN", "")[:100], row.get("Beschreibung EN", "")[:180], cents, int(row.get("Reihenfolge", 0) or 0), row.get("Kennzeichnungen", "")[:100], row.get("Allergene", "")[:100], 0 if row.get("Sichtbar", "1").casefold() in {"0", "nein", "false"} else 1, 1 if row.get("Ausverkauft", "").casefold() in {"1", "ja", "true"} else 0, row.get("Sichtbar ab", "")[:16], row.get("Sichtbar bis", "")[:16], stand_id))
+                con.executemany("INSERT INTO items(event_id,category,name,description,name_en,description_en,price_cents,sort_order,labels,allergens,available,sold_out,available_from,available_until,stand_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
             flash(f"{len(values)} Artikel wurden importiert.", "success")
         except (KeyError, ValueError, InvalidOperation, UnicodeDecodeError):
             flash("CSV konnte nicht gelesen werden. Bitte zuerst eine Vorlage exportieren.", "error")
@@ -1032,7 +1064,7 @@ def create_app(test_config=None):
 
     @app.get("/service-worker.js")
     def service_worker():
-        script = "const C='event-preisliste-v6';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['/','/static/style.css','/static/admin.css','/static/extras.css','/static/logo.svg']))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k))))));self.addEventListener('fetch',e=>{if(e.request.method==='GET')e.respondWith(fetch(e.request).then(r=>{let x=r.clone();caches.open(C).then(c=>c.put(e.request,x));return r}).catch(()=>caches.match(e.request)))})"
+        script = "const C='event-preisliste-v7',CORE=['/','/static/style.css','/static/admin.css','/static/extras.css','/static/logo.svg','/static/app.js','/static/map.js'];self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;const u=new URL(e.request.url);if(u.origin!==location.origin)return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request).then(async r=>{if(r.ok){const c=await caches.open(C);await c.put(e.request,r.clone())}return r}).catch(async()=>await caches.match(e.request)||await caches.match('/')));return}e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(async r=>{if(r.ok){const c=await caches.open(C);await c.put(e.request,r.clone())}return r})))})"
         return Response(script, mimetype="application/javascript", headers={"Service-Worker-Allowed": "/"})
 
     @app.post("/admin/events/<int:event_id>/items")
@@ -1041,7 +1073,7 @@ def create_app(test_config=None):
         name = request.form.get("name", "").strip()[:100]
         raw_price = request.form.get("price", "").strip().replace(",", ".")
         try:
-            cents = int((Decimal(raw_price) * 100).quantize(Decimal("1")))
+            cents = int((Decimal(raw_price) * 100).quantize(Decimal(1)))
             if cents < 0 or cents > 10_000_000:
                 raise InvalidOperation
         except (InvalidOperation, ValueError):
@@ -1071,7 +1103,7 @@ def create_app(test_config=None):
         admin_required()
         name = request.form.get("name", "").strip()[:100]
         try:
-            cents = int((Decimal(request.form.get("price", "").replace(",", ".")) * 100).quantize(Decimal("1")))
+            cents = int((Decimal(request.form.get("price", "").replace(",", ".")) * 100).quantize(Decimal(1)))
             if not 0 <= cents <= 10_000_000:
                 raise InvalidOperation
         except (InvalidOperation, ValueError):
