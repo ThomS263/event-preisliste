@@ -66,7 +66,7 @@ x-casaos:
   author: ThomS263
   developer: ThomS263
   version: "1.2.0"
-  update_at: "2026-11-28"
+  update_at: "2026-12-07"
   website: https://github.com/ThomS263/event-preisliste
   repo: https://github.com/ThomS263/event-preisliste
   support: https://github.com/ThomS263/event-preisliste/issues
@@ -80,8 +80,8 @@ x-casaos:
     - https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.2.0/docs/screenshots/verwaltung.png
     - https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.2.0/docs/screenshots/verwaltung-handy.png
   release_notes:
-    en_US: Hardens administrator sessions, cross-site request protection, HTTPS headers and public URL validation; adds expanded security scanning.
-    de_DE: Härtet Admin-Sitzungen, Cross-Site-Schutz, HTTPS-Header und die Prüfung öffentlicher URLs; ergänzt erweiterte Sicherheitsprüfungen.
+    en_US: Adds restricted stall-operator roles, price history, item images, and privacy-friendly visitor statistics.
+    de_DE: Ergänzt eingeschränkte Standbetreiberrollen, Preisverlauf, Artikelbilder und datensparsame Besucherstatistiken.
   tips:
     before_install:
       en_US: After installation, open the app tile and choose your admin password. Port 8090 avoids conflicts with other apps.
