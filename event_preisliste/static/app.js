@@ -91,6 +91,40 @@
     if (favorites.has(id)) favorites.delete(id); else favorites.add(id);
     saveFavorites(); updateFavoriteButtons(); filter();
   }));
+  const cart = new Map();
+  const cashPanel = document.querySelector('[data-cash-panel]');
+  const cartLines = document.querySelector('[data-cart-lines]');
+  const cartTotal = document.querySelector('[data-cart-total]');
+  const cartCount = document.querySelector('[data-cart-count]');
+  const money = cents => new Intl.NumberFormat(english ? 'en-IE' : 'de-AT', {style:'currency',currency:'EUR'}).format(cents / 100);
+  function renderCart() {
+    let total = 0, countItems = 0;
+    cartLines.innerHTML = '';
+    for (const [id, entry] of cart) {
+      total += entry.price * entry.quantity; countItems += entry.quantity;
+      const line = document.createElement('div'); line.className = 'cash-line';
+      const name = document.createElement('b'); name.textContent = entry.name;
+      const controls = document.createElement('div');
+      const minus = document.createElement('button'); minus.type='button'; minus.textContent='−'; minus.setAttribute('aria-label', english?'Decrease quantity':'Menge verringern');
+      const amount = document.createElement('span'); amount.textContent=String(entry.quantity);
+      const plus = document.createElement('button'); plus.type='button'; plus.textContent='＋'; plus.setAttribute('aria-label', english?'Increase quantity':'Menge erhöhen');
+      const price = document.createElement('strong'); price.textContent=money(entry.price * entry.quantity);
+      minus.onclick=()=>{ entry.quantity--; if(entry.quantity<=0)cart.delete(id); renderCart(); };
+      plus.onclick=()=>{ entry.quantity++; renderCart(); };
+      controls.append(minus,amount,plus); line.append(name,controls,price); cartLines.append(line);
+    }
+    if (!cart.size) { const emptyLine=document.createElement('p'); emptyLine.className='muted'; emptyLine.textContent=english?'Tap + next to an offer.':'Tippe bei einem Angebot auf +.'; cartLines.append(emptyLine); }
+    cartTotal.textContent=money(total); cartCount.textContent=String(countItems);
+  }
+  document.querySelectorAll('[data-cart-add]').forEach(button => button.addEventListener('click', () => {
+    const item=button.closest('[data-item-id]'), id=item.dataset.itemId;
+    const entry=cart.get(id)||{name:item.dataset.itemName,price:Number(item.dataset.itemPrice),quantity:0};
+    entry.quantity++; cart.set(id,entry); renderCart(); button.textContent='✓'; setTimeout(()=>button.textContent='＋',500);
+  }));
+  document.querySelector('[data-cash-toggle]')?.addEventListener('click',()=>{cashPanel.hidden=false;renderCart();});
+  document.querySelectorAll('[data-cash-close]').forEach(button=>button.addEventListener('click',()=>{cashPanel.hidden=true;}));
+  document.querySelector('[data-cart-clear]')?.addEventListener('click',()=>{cart.clear();renderCart();});
+  renderCart();
   document.addEventListener('stand:select', event => selectStand(String(event.detail), true));
   input.addEventListener('input', filter);
   favoritesOnly.addEventListener('change', filter);

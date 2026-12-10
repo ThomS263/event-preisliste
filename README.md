@@ -2,9 +2,11 @@
 
 # Event-Preisliste
 
+[Gemeinsame Projektübersicht](https://thoms263.github.io/) · [Live-Sandbox](https://thoms263.github.io/event-preisliste/)
+
 Eine selbst gehostete, mobilfreundliche Preisliste für Adventmärkte, Feuerwehrfeste, Vereinsfeste und andere Veranstaltungen. Für jedes Event wird eine eigene öffentliche Seite mit QR-Code erzeugt.
 
-**[CasaOS-Installation](INSTALLATION.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v0.9.1/Apps/EventPreisliste/docker-compose.yml)**
+**[Live-Sandbox](https://thoms263.github.io/event-preisliste/)** · **[CasaOS-Installation](INSTALLATION.md)** · **[Home Assistant/HACS](docs/HOME_ASSISTANT.md)** · **[Wiki-Vorlage](docs/WIKI-VORLAGE.md)** · **[CasaOS-YAML direkt öffnen](https://raw.githubusercontent.com/ThomS263/event-preisliste/v1.3.0/Apps/EventPreisliste/docker-compose.yml)**
 
 ## Ein Blick in die App
 
@@ -21,6 +23,10 @@ Die Handyansicht zeigt die Angebote für Gäste. Im Admin-Panel können Veransta
 <a href="docs/screenshots/event-bearbeiten.png"><img src="docs/screenshots/event-bearbeiten.png" width="800" alt="Event, Preisliste, Plan und QR-Code bearbeiten"></a>
 
 ## Funktionen
+
+- Eingeschränkte Standbetreiberkonten: Betreiber ändern nur Status, Preise und Verfügbarkeit ihres eigenen Standes.
+- Artikelbilder mit sicherer Größen- und Formatprüfung sowie automatische WebP-Optimierung.
+- Datenschutzfreundliche Besucherstatistik ohne IP-Speicherung und nachvollziehbarer Preisänderungsverlauf.
 
 - mehrere Veranstaltungen getrennt verwalten
 - mehrere Stände pro Veranstaltung mit eigener Art, Farbe, Beschreibung und Artikeln
@@ -73,6 +79,12 @@ Die Daten liegen im lokalen Verzeichnis `data/` und bleiben bei Updates erhalten
 
 Die fertige CasaOS-Konfiguration verwendet das veröffentlichte Multi-Arch-Image für AMD64 und ARM64. Sie legt eine App-Kachel auf Port 8090 an und speichert alle Daten dauerhaft unter `/DATA/AppData/event-preisliste/data`. Die genaue Schritt-für-Schritt-Anleitung steht in [INSTALLATION.md](INSTALLATION.md).
 
+## Home Assistant und HACS
+
+Die Integration ist im offiziellen HACS-Standardkatalog enthalten. In HACS nach **Event-Preisliste** suchen, installieren und Home Assistant neu starten. Danach unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** „Event-Preisliste“ auswählen.
+
+Die Einrichtung benötigt die erreichbare Serveradresse und den nur lesbaren **Home-Assistant-Statustoken** aus der Event-Verwaltung. Das ist weder das Adminpasswort noch ein GitHub- oder Home-Assistant-Token. Die Integration zeigt Erreichbarkeit, Version, Veranstaltungen, Angebote, Stände, Kartenpunkte und ausverkaufte Angebote an, kann aber keine Daten verändern. Weitere Hinweise stehen in [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+
 ## Entwicklung und Tests
 
 ```bash
@@ -93,6 +105,8 @@ pytest -q
 ## Admin-Panel
 
 Unter `/admin/login` werden alle Veranstaltungen zentral verwaltet. Das Dashboard zeigt Events, veröffentlichte Events, Artikel und Planpunkte. In jedem Event gibt es Bereiche für Eventdaten, Preise, Plan und QR-Code. Artikel können nachträglich geändert, als ausverkauft markiert und mit Kennzeichnungen wie `vegan` sowie Allergencodes versehen werden.
+
+Besucher können im **Kassenmodus** Artikel antippen, Mengen ändern und eine Summe berechnen; es findet ausdrücklich keine Zahlung statt und die Berechnung verlässt das Gerät nicht. Stand-QR-Codes öffnen direkt den gewählten Stand. Angebote lassen sich zeitgesteuert ein- und ausblenden. Der PWA-Cache hält bereits besuchte Preislisten, Bilder und Lagepläne auch bei schwacher oder unterbrochener Verbindung verfügbar. Vollständige CSV-Dateien enthalten Übersetzungen, Zeitfenster und Sichtbarkeit. Die Verwaltung erzeugt außerdem A4-Preislisten und einzelne Standschilder mit QR-Code.
 
 ## Mögliche nächste Schritte
 
